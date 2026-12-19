@@ -121,7 +121,14 @@ export const api = {
   completeSession: (id: number, error?: string) =>
     request<{ ok: true }>('POST', `/api/sessions/${id}/complete`, error ? { error } : {}),
   /** Resolves only once the server has written and re-verified the file's digest. */
-  uploadFile: async (sessionId: number, file: Blob, name: string, sha256: string, mtimeMs: number) => {
+  uploadFile: async (
+    sessionId: number,
+    file: Blob,
+    name: string,
+    sha256: string,
+    mtimeMs: number,
+    signal?: AbortSignal
+  ) => {
     const res = await fetch('/api/files', {
       method: 'POST',
       headers: {
@@ -132,6 +139,7 @@ export const api = {
         'X-FK-Session': String(sessionId),
       },
       body: file,
+      signal,
     });
     const body = await parse<{ verified?: boolean }>(res);
     if (!body.verified) throw new ApiError(res.status, 'not_verified');

@@ -60,6 +60,7 @@ npm workspaces monorepo. TypeScript everywhere, CommonJS output for Node package
 | `packages/client/src/service/` | `node-windows` install/uninstall scripts (plain JS, copied via `allowJs`) |
 | `packages/frontend/src/` | Preact SPA (`App.tsx`, `views/`, `api.ts`) |
 | `packages/frontend/src/upload.ts` | Browser upload workflow (manual file/folder picker, for non-Windows users) |
+| `packages/frontend/src/views/SessionProgress.tsx` | Backup progress display shared by the Dashboard and the Upload page |
 | `scripts/smoke-test.mjs` | End-to-end test using a fake card directory |
 | `Dockerfile`, `docker-compose.yml` | Server container |
 | `docs/USAGE.md` | Operator guide (workflow, backup process, deployment models); bundled into the frontend Guide page at build time |
@@ -146,12 +147,26 @@ npm workspaces monorepo. TypeScript everywhere, CommonJS output for Node package
 
 For machines without the Windows client, the frontend **Upload** page runs the same steps as
 `backup.ts` on files the user picks (multi-file or folder picker), authenticated by the browser
-session: announce (`clientName: "Browser"`, label = picked folder name or `Manual upload`),
-confirm immediately (picking the files is the confirmation), apply server ignore patterns, then
-per file hash -> `GET /api/digests/:sha` -> `POST /api/files` (requires `verified: true`) ->
-progress, and finally complete. Hashing uses `@noble/hashes` in 4 MiB chunks rather than
-WebCrypto, which needs a secure context (breaks plain-HTTP LAN deployments) and has no
-incremental API. Nothing is triggered automatically and nothing is deleted on the user's side.
+session: announce (`clientName: "Browser"`), confirm immediately (picking the files is the
+confirmation), apply server ignore patterns, then per file hash -> `GET /api/digests/:sha` ->
+`POST /api/files` (requires `verified: true`) -> progress, and finally complete. Hashing uses
+`@noble/hashes` in 4 MiB chunks rather than WebCrypto, which needs a secure context (breaks
+plain-HTTP LAN deployments) and has no incremental API. Nothing is triggered automatically and
+nothing is deleted on the user's side.
+
+Keep it consistent with the client (`prepareSelection` and `uploadFiles` in `upload.ts`):
+
+- **Same scope and names.** A picked folder containing `DCIM/` is treated as a card: only
+  `DCIM/` is announced, named relative to the card root (`DCIM/100CANON/IMG_0001.CR3`) and
+  labelled with the folder name, as `scanCard` does. Other folders keep their paths; loose files
+  use bare names and the label `Manual upload`.
+- **Same progress UI.** `views/SessionProgress.tsx` renders progress for both the Dashboard
+  (server session) and the Upload page (local state, totals after server ignore patterns).
+- **Same cancellation.** Cancel on the Upload page aborts the in-flight hash/upload and calls
+  `POST /api/sessions/:id/cancel`, like the Dashboard. A Dashboard cancel is seen as a 409 at
+  the next progress report and shown as a cancellation, not an error.
+- The Upload view stays mounted when switching tabs, so a running upload is not lost, and it
+  warns on `beforeunload` while running.
 
 Session states: `pending -> confirmed -> running -> done | failed`, or `pending -> dismissed`.
 
@@ -188,7 +203,7 @@ sessions), `files` (unique `sha256`). All SQL is confined to `repositories.ts`; 
 ## Testing & CI
 
 - **Unit tests**: Vitest, one `tests/` folder per package (kept outside `src/` so `tsc` doesn't
-  compile them). Server tests build the real Fastify app on temp dirs and use `app.inject` —
+  compile them). Frontend view tests (`*.test.tsx`) run in `happy-dom` with `fetch` stubbed. Server tests build the real Fastify app on temp dirs and use `app.inject` —
   no network, no mocks of our own code. Client backup tests mock only the `ServerApi` boundary.
   Run everything with `npm test` from the root.
 - **Smoke test**: `npm run smoke` boots the built server + client against a fake card and

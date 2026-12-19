@@ -1,49 +1,93 @@
-import { useState } from 'preact/hooks';
-import { formatBytes, type UploadProgress } from '../api';
-import { relativeName, uploadFiles } from '../upload';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { formatBytes } from '../api';
+import {
+  BROWSER_CLIENT_NAME,
+  prepareSelection,
+  uploadFiles,
+  UploadCancelledError,
+  type Selection,
+  type UploadState,
+} from '../upload';
+import { confirmCancel, SessionProgress, type SessionProgressData } from './SessionProgress';
 
 type RunState =
   | { phase: 'idle' }
-  | { phase: 'running'; progress: UploadProgress }
-  | { phase: 'done'; progress: UploadProgress }
+  | { phase: 'running'; progress: SessionProgressData }
+  | { phase: 'done'; progress: UploadState }
+  | { phase: 'cancelled' }
   | { phase: 'failed'; error: string };
 
+const EMPTY: Selection = { label: '', files: [], excluded: 0 };
+
 export function Upload() {
-  const [files, setFiles] = useState<File[]>([]);
+  const [selection, setSelection] = useState<Selection>(EMPTY);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
+  const abort = useRef<AbortController | null>(null);
   const running = run.phase === 'running';
-  const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+  const count = selection.files.length;
+  const totalBytes = selection.files.reduce((sum, f) => sum + f.file.size, 0);
+
+  // Like unplugging a card mid-backup: warn before the page (and the upload) goes away.
+  useEffect(() => {
+    if (!running) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [running]);
 
   const pick = (e: Event) => {
     const input = e.target as HTMLInputElement;
-    setFiles(Array.from(input.files ?? []));
+    setSelection(prepareSelection(Array.from(input.files ?? [])));
     setRun({ phase: 'idle' });
     input.value = '';
   };
 
   const start = async () => {
-    const empty = { doneBytes: 0, filesDone: 0, filesSkipped: 0, currentFile: null };
-    setRun({ phase: 'running', progress: empty });
+    const controller = new AbortController();
+    abort.current = controller;
+    setRun({
+      phase: 'running',
+      progress: {
+        cardLabel: selection.label,
+        clientName: BROWSER_CLIENT_NAME,
+        totalBytes,
+        doneBytes: 0,
+        filesDone: 0,
+        filesSkipped: 0,
+        currentFile: null,
+      },
+    });
     try {
-      const progress = await uploadFiles(files, (p) => setRun({ phase: 'running', progress: p }));
+      const progress = await uploadFiles(
+        selection,
+        (p) => setRun({ phase: 'running', progress: p }),
+        controller.signal
+      );
       setRun({ phase: 'done', progress });
-      setFiles([]);
+      setSelection(EMPTY);
     } catch (err) {
-      setRun({ phase: 'failed', error: (err as Error).message });
+      setRun(
+        err instanceof UploadCancelledError
+          ? { phase: 'cancelled' }
+          : { phase: 'failed', error: (err as Error).message }
+      );
+    } finally {
+      abort.current = null;
     }
   };
 
-  const pct =
-    run.phase === 'running' && totalBytes > 0
-      ? Math.min(100, Math.round((run.progress.doneBytes / totalBytes) * 100))
-      : 0;
+  const cancel = () => {
+    if (confirmCancel()) abort.current?.abort();
+  };
 
   return (
     <div class="card">
       <h2>Upload files</h2>
       <p class="muted">
-        Back up files from this browser without the Windows client. Each file is hashed here,
-        skipped if the server already has it, and otherwise uploaded and verified by the server.
+        Back up files from this browser without the Windows client. Pick a card (only its{' '}
+        <code>DCIM</code> folder is backed up, as with the client), a folder, or individual files.
+        Each file is hashed here, skipped if the server already has it, and otherwise uploaded and
+        verified by the server. Nothing is deleted on your side.
       </p>
       <div class="row">
         <label class={`file-pick${running ? ' disabled' : ''}`}>
@@ -54,36 +98,33 @@ export function Upload() {
           Choose folder
           <input type="file" hidden disabled={running} onChange={pick} {...{ webkitdirectory: true }} />
         </label>
-        <button class="primary" disabled={running || files.length === 0} onClick={start}>
+        <button class="primary" disabled={running || count === 0} onClick={start}>
           Upload
         </button>
       </div>
 
-      {files.length > 0 && (
+      {count > 0 && !running && (
         <p class="muted">
-          {files.length} file{files.length === 1 ? '' : 's'} selected, {formatBytes(totalBytes)}
-          {files.length === 1 && ` — ${relativeName(files[0])}`}
+          {count} file{count === 1 ? '' : 's'} selected, {formatBytes(totalBytes)}
+          {count === 1 && ` — ${selection.files[0].name}`}
+          {selection.excluded > 0 && ` (${selection.excluded} outside DCIM ignored)`}. Shown as{' '}
+          <strong>{selection.label}</strong> from {BROWSER_CLIENT_NAME}.
         </p>
       )}
 
       {run.phase === 'running' && (
-        <>
-          <div class="progress-track">
-            <div class="progress-fill" style={`width:${pct}%`} />
-          </div>
-          <div class="row spread muted" style="font-size:0.88rem">
-            <span>{run.progress.currentFile ?? 'starting…'}</span>
-            <span>
-              {run.progress.filesDone} uploaded, {run.progress.filesSkipped} already backed up
-            </span>
-          </div>
-        </>
+        <div style="margin-top:0.9rem">
+          <SessionProgress session={run.progress} onCancel={cancel} />
+        </div>
       )}
       {run.phase === 'done' && (
         <div class="success-msg">
-          Done: {run.progress.filesDone} uploaded and verified, {run.progress.filesSkipped} already
+          Done: {run.progress.filesDone} copied and verified, {run.progress.filesSkipped} already
           backed up.
         </div>
+      )}
+      {run.phase === 'cancelled' && (
+        <div class="error-msg">Upload cancelled. Files already backed up are kept.</div>
       )}
       {run.phase === 'failed' && <div class="error-msg">Upload failed: {run.error}</div>}
     </div>

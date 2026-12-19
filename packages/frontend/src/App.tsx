@@ -93,7 +93,10 @@ export function App() {
       </header>
       <main>
         {tab === 'dashboard' && <Dashboard />}
-        {tab === 'upload' && <Upload />}
+        {/* Kept mounted so an upload keeps running (and stays cancellable) across tabs. */}
+        <div hidden={tab !== 'upload'}>
+          <Upload />
+        </div>
         {tab === 'history' && <History />}
         {tab === 'settings' && <Settings />}
         {tab === 'guide' && <Guide />}

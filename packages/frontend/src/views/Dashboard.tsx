@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, formatBytes, type Session } from '../api';
+import { confirmCancel, SessionProgress } from './SessionProgress';
 
 const isActive = (s: Session) => ['pending', 'confirmed', 'running'].includes(s.status);
 
@@ -38,15 +39,10 @@ export function Dashboard() {
     refresh();
   };
   const cancel = async (id: number) => {
-    if (!window.confirm('Cancel this session? Files already backed up are kept.')) return;
+    if (!confirmCancel()) return;
     await api.cancelSession(id);
     refresh();
   };
-
-  const pct =
-    session && session.totalBytes > 0
-      ? Math.min(100, Math.round((session.doneBytes / session.totalBytes) * 100))
-      : 0;
 
   return (
     <>
@@ -75,29 +71,7 @@ export function Dashboard() {
         <h2>Current operation</h2>
         {!session && <div class="empty">Idle — waiting for a camera card.</div>}
         {session && (session.status === 'running' || session.status === 'confirmed') && (
-          <>
-            <div class="row spread">
-              <span>
-                Backing up <strong>{session.cardLabel}</strong> from {session.clientName}
-              </span>
-              <div class="row">
-                <strong>{pct}%</strong>
-                <button class="ghost" onClick={() => cancel(session.id)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-            <div class="progress-track">
-              <div class="progress-fill" style={`width:${pct}%`} />
-            </div>
-            <div class="row spread muted" style="font-size:0.88rem">
-              <span>{session.currentFile ?? 'starting…'}</span>
-              <span>
-                {formatBytes(session.doneBytes)} / {formatBytes(session.totalBytes)} —{' '}
-                {session.filesDone} copied, {session.filesSkipped} already backed up
-              </span>
-            </div>
-          </>
+          <SessionProgress session={session} onCancel={() => cancel(session.id)} />
         )}
         {session?.status === 'pending' && (
           <div class="empty">Waiting for confirmation above.</div>
