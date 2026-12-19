@@ -62,12 +62,17 @@ next progress report.
 
 ### Uploading from the browser (macOS, Linux, or no client)
 
-Open the **Upload** tab, pick files or a whole folder (for example the card's `DCIM` folder),
-and click **Upload**. The browser hashes each file, skips anything the server already has, and
-uploads the rest; the server verifies each file exactly as it does for the Windows client. The
-upload appears as a session from client "Browser" on the Dashboard. Server ignore patterns
-apply. Files are never deleted from your computer or card. Keep the tab open until it finishes;
-if you close it mid-upload, cancel the leftover session from the Dashboard.
+Open the **Upload** tab, pick files or a folder, and click **Upload**. Picking the card itself
+(a folder containing `DCIM/`) backs up only its `DCIM` folder, with the same file names the
+Windows client would record. The browser hashes each file, skips anything the server already
+has, and uploads the rest; the server verifies each file exactly as it does for the Windows
+client. Progress is shown the same way on the Upload page and on the Dashboard, where the
+upload appears as a session from client "Browser". Server ignore patterns apply. Files are
+never deleted from your computer or card.
+
+You can switch to other tabs while it runs, and **Cancel** it from either the Upload page or the
+Dashboard. Keep the browser tab open until it finishes (the browser asks before leaving); if you
+close it mid-upload, cancel the leftover session from the Dashboard.
 
 ## Backup process
 
