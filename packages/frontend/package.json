@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
-    "marked": "^18.1.2",
+    "marked": "^18.4.4",
     "preact": "^11.1.0"
   },
   "devDependencies": {
